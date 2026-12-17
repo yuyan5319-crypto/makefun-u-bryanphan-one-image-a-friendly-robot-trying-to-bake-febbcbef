@@ -339,6 +339,24 @@ def encode_png(cv):
             chunk(b"IEND", b""))
 
 
+def verify_png(path, expected_len):
+    """Read the written file back and check PNG signature, IHDR
+    dimensions, and the 1 MiB size cap before reporting success."""
+    with open(path, "rb") as fh:
+        blob = fh.read()
+    assert blob[:8] == b"\x89PNG\r\n\x1a\n", "bad PNG signature"
+    assert blob[12:16] == b"IHDR", "missing IHDR chunk"
+    width, height = struct.unpack(">II", blob[16:24])
+    assert (width, height) == (W, H), f"unexpected size {width}x{height}"
+    assert len(blob) == expected_len, "written length mismatch"
+    assert len(blob) <= 1024 * 1024, f"over 1 MiB: {len(blob)}"
+    # A complete PNG ends with the empty IEND chunk (length 0 + type + CRC);
+    # catching a truncated write here beats failing later at upload time.
+    assert blob[-12:-8] == b"\x00\x00\x00\x00" and blob[-8:-4] == b"IEND", \
+        "missing IEND trailer (truncated file?)"
+    return len(blob)
+
+
 def main():
     out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
     os.makedirs(out_dir, exist_ok=True)
@@ -347,7 +365,8 @@ def main():
     path = os.path.join(out_dir, "entry.png")
     with open(path, "wb") as fh:
         fh.write(data)
-    print(f"wrote {path} ({len(data)} bytes, {W}x{H})")
+    size = verify_png(path, len(data))
+    print(f"wrote {path} ({size} bytes, {W}x{H})")
 
 
 if __name__ == "__main__":
